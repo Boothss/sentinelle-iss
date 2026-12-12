@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080D1A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ISS">
+<meta name="description" content="SENTINELLE — ISS : position de la Station spatiale internationale en direct, prochains passages au-dessus de chez vous, passages visibles à l'œil nu.">
+<title>SENTINELLE — ISS</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{
+    --bg:#080D1A; --panel:#0D1526; --border:#1A2540; --text:#E6EDF7; --muted:#7C8DB0;
+    --cyan:#38BDF8; --teal:#2DD4BF; --amber:#F59E0B; --green:#22C55E; --red:#FF3B30; --purple:#A855F7;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0; background:var(--bg); color:var(--text);
+    font-family:"Space Grotesk",system-ui,sans-serif}
+  body{display:flex; flex-direction:column; min-height:100dvh}
+  header{padding:calc(10px + env(safe-area-inset-top)) 14px 10px; display:flex;
+    align-items:center; justify-content:space-between; gap:10px}
+  .title{font-family:"JetBrains Mono",monospace; letter-spacing:.16em; font-size:13px;
+    color:#8FB4E8; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .title b{color:var(--cyan)}
+  .live{font-family:"JetBrains Mono",monospace; font-size:12px; color:var(--cyan);
+    border:1px solid rgba(56,189,248,.5); border-radius:999px; padding:3px 10px; white-space:nowrap}
+  .live .dot{display:inline-block; width:8px; height:8px; border-radius:50%;
+    background:var(--cyan); margin-right:6px; animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .stats{display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding:0 10px 10px}
+  .stat{background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:7px 4px 6px; text-align:center}
+  .stat .n{font-family:"JetBrains Mono",monospace; font-size:16px; font-weight:700; line-height:1.15; color:var(--cyan)}
+  .stat .l{font-size:9.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; line-height:1.25}
+  #map{height:46dvh; min-height:320px; background:#111; z-index:0}
+  .leaflet-container{background:#111; font-family:inherit}
+  .leaflet-popup-content-wrapper{background:var(--panel); color:var(--text);
+    border:1px solid var(--border); border-radius:12px}
+  .leaflet-popup-tip{background:var(--panel)}
+  .leaflet-popup-content{margin:12px 14px; font-size:13px; line-height:1.45}
+  .iss-icon{font-size:22px; text-align:center; line-height:28px;
+    filter:drop-shadow(0 0 8px rgba(56,189,248,.95))}
+  .obs-icon{font-size:17px; text-align:center; line-height:22px;
+    filter:drop-shadow(0 0 6px rgba(245,158,11,.9))}
+  .bar{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+    padding:9px 12px; font-family:"JetBrains Mono",monospace; font-size:11.5px; color:var(--muted)}
+  button,select,input{background:var(--panel); color:var(--text); border:1px solid var(--border);
+    border-radius:999px; padding:6px 12px; font-family:inherit; font-size:12.5px; cursor:pointer}
+  input{border-radius:10px; cursor:text}
+  button:active{transform:scale(.97)}
+  button.on{border-color:var(--cyan); color:var(--cyan)}
+  .controls{display:flex; gap:6px; flex-wrap:wrap; align-items:center}
+  section{padding:4px 10px 10px}
+  h2{font-family:"JetBrains Mono",monospace; font-size:12px; letter-spacing:.16em;
+    color:#8FB4E8; text-transform:uppercase; margin:12px 4px 8px}
+  .card{background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:12px; margin:0 2px 8px}
+  .nextpass{text-align:center}
+  .nextpass .cd{font-family:"JetBrains Mono",monospace; font-size:30px; font-weight:700; color:var(--cyan); line-height:1.2}
+  .nextpass .when{color:var(--muted); font-size:13px; margin-top:2px}
+  .pass{border-left:3px solid var(--border); padding:8px 10px; margin:0 2px 6px;
+    background:var(--panel); border-radius:0 10px 10px 0; border-top:1px solid var(--border);
+    border-right:1px solid var(--border); border-bottom:1px solid var(--border)}
+  .pass.visible{border-left-color:var(--green)}
+  .pass .h{display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:14px}
+  .pass .h b{font-family:"JetBrains Mono",monospace}
+  .pass .d{color:var(--muted); font-size:12.5px; margin-top:3px; line-height:1.5}
+  .badge{display:inline-block; font-size:10.5px; font-family:"JetBrains Mono",monospace;
+    border-radius:999px; padding:2px 8px; border:1px solid var(--border); color:var(--muted)}
+  .badge.vis{color:var(--green); border-color:rgba(34,197,94,.55)}
+  .badge.day{color:var(--amber); border-color:rgba(245,158,11,.55)}
+  .badge.eclipse{color:var(--purple); border-color:rgba(168,85,247,.55)}
+  .row{display:flex; gap:6px; flex-wrap:wrap; align-items:center}
+  .row input{flex:1; min-width:150px}
+  .suggest{display:flex; flex-direction:column; gap:4px; margin-top:6px}
+  .suggest button{text-align:left; border-radius:10px}
+  .muted{color:var(--muted); font-size:12.5px; line-height:1.5}
+  .toast{position:fixed; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom));
+    background:var(--panel); border:1px solid var(--cyan); color:var(--text); border-radius:12px;
+    padding:10px 14px; font-size:13px; z-index:2000; max-width:92vw; text-align:center; display:none}
+  .banner{display:none; margin:0 10px 8px; padding:9px 12px; border-radius:10px; font-size:12.5px;
+    border:1px solid rgba(245,158,11,.5); color:#FCD34D; background:rgba(245,158,11,.08)}
+  footer{padding:14px; color:var(--muted); font-size:11.5px; text-align:center; line-height:1.6}
+  details.card summary{cursor:pointer; font-size:13px}
+  .kv{display:grid; grid-template-columns:1fr 1fr; gap:4px 14px; font-size:13px; margin-top:8px}
+  .kv div span{color:var(--muted)}
+  @media (min-width:1024px){
+    .layout{display:grid; grid-template-columns:1fr 410px; gap:0; align-items:start}
+    #map{height:72dvh; position:sticky; top:0}
+    .side{max-height:100dvh; overflow:auto}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="title">🛰️ SENTINELLE — <b>ISS</b></div>
+  <div class="live"><span class="dot"></span><span id="clock">--:--:--</span></div>
+</header>
+
+<div class="banner" id="tle-banner"></div>
+
+<div class="stats">
+  <div class="stat"><div class="n" id="st-alt">—</div><div class="l">Altitude km</div></div>
+  <div class="stat"><div class="n" id="st-vel">—</div><div class="l">Vitesse km/s</div></div>
+  <div class="stat"><div class="n" id="st-pos">—</div><div class="l">Position</div></div>
+  <div class="stat"><div class="n" id="st-sun">—</div><div class="l">Éclairage</div></div>
+</div>
+
+<div class="layout">
+  <div>
+    <div id="map"></div>
+    <div class="bar">
+      <span id="updated">Chargement des éléments orbitaux…</span>
+      <div class="controls">
+        <button id="btn-follow" type="button">🎯 Suivre l'ISS</button>
+        <button id="btn-center" type="button">◎ Centrer</button>
+        <button id="btn-refresh" type="button">↻ TLE</button>
+      </div>
+    </div>
+  </div>
+  <div class="side">
+    <section>
+      <h2>⏱️ Prochain passage</h2>
+      <div class="card nextpass">
+        <div class="cd" id="countdown">—</div>
+        <div class="when" id="next-when">Calcul en cours…</div>
+        <div class="row" style="justify-content:center; margin-top:10px">
+          <button id="btn-notify" type="button">🔔 Me prévenir</button>
+          <label class="muted"><input type="checkbox" id="chk-visible-only" style="vertical-align:-2px"> passages visibles seulement</label>
+        </div>
+        <div class="muted" id="notify-state" style="margin-top:6px"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>👀 Passages — 48 h</h2>
+      <div id="passes"><div class="card muted">Calcul des passages…</div></div>
+      <div class="muted" style="margin:2px 4px">« Visible à l'œil nu » = estimation : nuit locale (Soleil sous −6°) et station éclairée par le Soleil pendant le passage. La luminosité réelle dépend aussi de la météo et de la pollution lumineuse.</div>
+    </section>
+
+    <section>
+      <h2>📍 Observateur</h2>
+      <div class="card">
+        <div class="row">
+          <input id="city-input" type="text" placeholder="Rechercher une ville…" autocomplete="off">
+          <button id="btn-geo" type="button">📍 Ma position</button>
+        </div>
+        <div class="suggest" id="city-suggest"></div>
+        <div class="muted" id="observer-info" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>🛰️ En direct</h2>
+      <div class="card">
+        <div class="kv">
+          <div><span>Latitude</span><br><b id="kv-lat">—</b></div>
+          <div><span>Longitude</span><br><b id="kv-lon">—</b></div>
+          <div><span>Altitude</span><br><b id="kv-alt">—</b></div>
+          <div><span>Vitesse</span><br><b id="kv-vel">—</b></div>
+          <div><span>Élévation depuis l'observateur</span><br><b id="kv-el">—</b></div>
+          <div><span>Distance</span><br><b id="kv-dist">—</b></div>
+        </div>
+        <div class="muted" id="tle-info" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <section>
+      <details class="card">
+        <summary>ℹ️ À propos et sources</summary>
+        <div class="muted" style="margin-top:8px">
+          Position calculée dans votre navigateur par propagation <b>SGP4</b> (bibliothèque satellite.js, vendorée) à partir des éléments orbitaux <b>TLE</b> de l'ISS (NORAD 25544) publiés par <b>CelesTrak / NORAD</b>, récupérés via le proxy de cette appli et mis en cache 2 h.<br><br>
+          Les horaires de passage sont précis à quelques minutes près selon l'âge des éléments orbitaux ; plus le TLE est ancien, plus l'écart grandit. La mention « visible » est une estimation (nuit locale + station éclairée), pas une garantie.<br><br>
+          Service non officiel, sans lien avec la NASA, l'ESA ou CelesTrak. Les alertes e-mail de passages continuent d'être envoyées par la sentinelle GitHub de Boo ; cette appli sert à consulter en direct.
+        </div>
+      </details>
+    </section>
+  </div>
+</div>
+
+<footer>SENTINELLE — ISS · version 1.0.0 — 12 décembre 2026<br>Sources : CelesTrak (NORAD) · satellite.js (SGP4) · Esri · Open-Meteo/GeoNames</footer>
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="satellite.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const R_EARTH = 6371; // km
+const DEG = Math.PI / 180;
+const DEFAULT_OBSERVER = { name: "Calais", lat: 50.9555, lon: 1.8842, heightKm: 0 };
+let observer = (() => {
+  try { const o = JSON.parse(localStorage.getItem("issObserver") || "null");
+    if (o && isFinite(o.lat) && isFinite(o.lon)) return o; } catch {}
+  return { ...DEFAULT_OBSERVER };
+})();
+let satrec = null, tleEpoch = null, tleFetchedAt = null;
+let passes = [], followIss = false, notifyOn = false, notifiedFor = null;
+let map, issMarker, obsMarker, footprint, trackPast, trackNext;
+
+function toast(msg, ms = 4200) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", ms);
+}
+function fmtTime(d) {
+  return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+function fmtDayTime(d) {
+  const today = new Date(); const sameDay = d.toDateString() === today.toDateString();
+  const tomorrow = new Date(today.getTime() + 864e5).toDateString() === d.toDateString();
+  const hm = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return "aujourd'hui " + hm;
+  if (tomorrow) return "demain " + hm;
+  return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) + " " + hm;
+}
+function cardinal(azDeg) {
+  const dirs = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSO","SO","OSO","O","ONO","NO","NNO"];
+  return dirs[Math.round(((azDeg % 360) + 360) % 360 / 22.5) % 16];
+}
+
+// ---------- Soleil (position approchée, suffisante pour nuit/éclipse) ----------
+function sunEciUnit(date) {
+  const rad = DEG;
+  const d = date.getTime() / 864e5 - 10957.5; // jours depuis J2000.0 (approx)
+  const g = (357.529 + 0.98560028 * d) * rad;
+  const q = (280.459 + 0.98564736 * d) * rad;
+  const L = q + (1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
+  const e = 23.439 * rad;
+  return { x: Math.cos(L), y: Math.cos(e) * Math.sin(L), z: Math.sin(e) * Math.sin(L) };
+}
+function sunElevationDeg(date, lat, lon) {
+  const s = sunEciUnit(date);
+  const gmst = satellite.gstime(date);
+  const ecf = satellite.eciToEcf({ x: s.x, y: s.y, z: s.z }, gmst);
+  const la = lat * DEG, lo = lon * DEG;
+  const up = { x: Math.cos(la) * Math.cos(lo), y: Math.cos(la) * Math.sin(lo), z: Math.sin(la) };
+  const dot = ecf.x * up.x + ecf.y * up.y + ecf.z * up.z;
+  return Math.asin(Math.max(-1, Math.min(1, dot))) / DEG;
+}
+function isSunlit(posEci, date) {
+  const s = sunEciUnit(date);
+  const dot = posEci.x * s.x + posEci.y * s.y + posEci.z * s.z;
+  if (dot >= 0) return true;
+  const r2 = posEci.x ** 2 + posEci.y ** 2 + posEci.z ** 2;
+  const perp = Math.sqrt(Math.max(0, r2 - dot * dot));
+  return perp > R_EARTH; // ombre cylindrique approchée
+}
+
+// ---------- Propagation ----------
+function stateAt(date) {
+  const pv = satellite.propagate(satrec, date);
+  if (!pv || !pv.position || !isFinite(pv.position.x)) return null;
+  const gmst = satellite.gstime(date);
+  const geo = satellite.eciToGeodetic(pv.position, gmst);
+  const ecf = satellite.eciToEcf(pv.position, gmst);
+  const obsGd = { latitude: observer.lat * DEG, longitude: observer.lon * DEG, height: observer.heightKm || 0 };
+  const look = satellite.ecfToLookAngles(obsGd, ecf);
+  const vel = Math.sqrt(pv.velocity.x ** 2 + pv.velocity.y ** 2 + pv.velocity.z ** 2);
+  return {
+    lat: satellite.degreesLat(geo.latitude),
+    lon: satellite.degreesLong(geo.longitude),
+    altKm: geo.height, velKmS: vel,
+    elevationDeg: look.elevation / DEG,
+    azimuthDeg: ((look.azimuth / DEG) % 360 + 360) % 360,
+    rangeKm: look.rangeSat,
+    sunlit: isSunlit(pv.position, date),
+  };
+}
+
+// ---------- Passages 48 h ----------
+function elevationAt(ms) {
+  const s = stateAt(new Date(ms));
+  return s ? s.elevationDeg : -90;
+}
+function refineCrossing(t0, t1) { // élévation change de signe entre t0 et t1
+  for (let i = 0; i < 24; i++) {
+    const tm = (t0 + t1) / 2;
+    if ((elevationAt(t0) >= 0) === (elevationAt(tm) >= 0)) t0 = tm; else t1 = tm;
+  }
+  return (t0 + t1) / 2;
+}
+function refineMax(t0, t1) {
+  for (let i = 0; i < 40; i++) {
+    const m1 = t0 + (t1 - t0) / 3, m2 = t1 - (t1 - t0) / 3;
+    if (elevationAt(m1) < elevationAt(m2)) t0 = m1; else t1 = m2;
+  }
+  return (t0 + t1) / 2;
+}
+function computePasses() {
+  passes = [];
+  if (!satrec) return;
+  const start = Date.now() - 10 * 60000; // inclure un passage en cours
+  const end = Date.now() + 48 * 3600e3;
+  const step = 20000;
+  let prevT = start, prevEl = elevationAt(start), inPass = prevEl >= 0, passStart = inPass ? start : null;
+  for (let t = start + step; t <= end; t += step) {
+    const el = elevationAt(t);
+    if (!inPass && el >= 0) { passStart = refineCrossing(prevT, t); inPass = true; }
+    else if (inPass && el < 0) {
+      const passEnd = refineCrossing(prevT, t);
+      const tMax = refineMax(passStart, passEnd);
+      const sMax = stateAt(new Date(tMax));
+      const sStart = stateAt(new Date(passStart));
+      const sEnd = stateAt(new Date(passEnd));
+      if (sMax && sMax.elevationDeg >= 5) { // passages significatifs seulement
+        const sunElMax = sunElevationDeg(new Date(tMax), observer.lat, observer.lon);
+        const night = sunElMax < -6;
+        passes.push({
+          start: passStart, end: passEnd, max: tMax,
+          maxEl: sMax.elevationDeg,
+          azStart: sStart ? sStart.azimuthDeg : 0,
+          azEnd: sEnd ? sEnd.azimuthDeg : 0,
+          azMax: sMax.azimuthDeg,
+          durationS: (passEnd - passStart) / 1000,
+          sunlit: sMax.sunlit, night,
+          visible: night && sMax.sunlit && sMax.elevationDeg >= 10,
+          sunEl: sunElMax,
+        });
+      }
+      inPass = false; passStart = null;
+    }
+    prevT = t; prevEl = el;
+  }
+  renderPasses();
+}
+function renderPasses() {
+  const box = $("passes");
+  const now = Date.now();
+  const upcoming = passes.filter(p => p.end > now);
+  if (!upcoming.length) {
+    box.innerHTML = '<div class="card muted">Aucun passage significatif (élévation ≥ 5°) dans les 48 prochaines heures pour cet observateur.</div>';
+    return;
+  }
+  box.innerHTML = upcoming.slice(0, 12).map(p => {
+    const inProgress = p.start <= now && now <= p.end;
+    const badge = p.visible
+      ? '<span class="badge vis">👁 visible à l\'œil nu (estimé)</span>'
+      : (!p.sunlit ? '<span class="badge eclipse">🌑 station éclipsée</span>'
+        : (!p.night ? '<span class="badge day">☀️ de jour / crépuscule</span>'
+          : '<span class="badge">passage bas</span>'));
+    return `<div class="pass ${p.visible ? "visible" : ""}">
+      <div class="h"><b>${fmtDayTime(new Date(p.start))}</b><span>${badge}</span></div>
+      <div class="d">
+        ${inProgress ? "🔴 <b>En cours</b> — " : ""}Élévation max <b>${Math.round(p.maxEl)}°</b> vers ${cardinal(p.azMax)} à ${fmtTime(new Date(p.max)).slice(0,5)} ·
+        apparaît ${cardinal(p.azStart)}, disparaît ${cardinal(p.azEnd)} · durée ${Math.round(p.durationS / 60)} min ${Math.round(p.durationS % 60)} s
+      </div></div>`;
+  }).join("");
+}
+
+// ---------- Carte ----------
+function splitTrack(points) { // coupe aux sauts de méridien 180°
+  const segs = []; let cur = [];
+  for (let i = 0; i < points.length; i++) {
+    if (i > 0 && Math.abs(points[i][1] - points[i - 1][1]) > 180) { segs.push(cur); cur = []; }
+    cur.push(points[i]);
+  }
+  if (cur.length) segs.push(cur);
+  return segs;
+}
+function drawTrack() {
+  if (!satrec) return;
+  const now = Date.now();
+  const past = [], next = [];
+  for (let t = now - 45 * 60000; t <= now; t += 30000) { const s = stateAt(new Date(t)); if (s) past.push([s.lat, s.lon]); }
+  for (let t = now; t <= now + 100 * 60000; t += 30000) { const s = stateAt(new Date(t)); if (s) next.push([s.lat, s.lon]); }
+  trackPast.setLatLngs(splitTrack(past));
+  trackNext.setLatLngs(splitTrack(next));
+}
+function initMap() {
+  map = L.map("map", { worldCopyJump: true }).setView([observer.lat, observer.lon], 3);
+  const base = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 16, attribution: "Esri, HERE, Garmin, © OpenStreetMap" });
+  const ref = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 16 });
+  base.addTo(map); ref.addTo(map);
+  trackPast = L.polyline([], { color: "#38BDF8", weight: 2, opacity: .45 }).addTo(map);
+  trackNext = L.polyline([], { color: "#38BDF8", weight: 2, opacity: .9, dashArray: "6 5" }).addTo(map);
+  footprint = L.circle([0, 0], { radius: 2200000, color: "#38BDF8", weight: 1, fillOpacity: .06 }).addTo(map);
+  issMarker = L.marker([0, 0], { icon: L.divIcon({ className: "", html: '<div class="iss-icon">🛰️</div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(map);
+  obsMarker = L.marker([observer.lat, observer.lon], { icon: L.divIcon({ className: "", html: '<div class="obs-icon">📍</div>', iconSize: [24, 24], iconAnchor: [12, 20] }) })
+    .addTo(map).bindPopup("Observateur : " + observer.name);
+}
+
+// ---------- TLE ----------
+function parseTle(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (lines[i].startsWith("1 25544") && lines[i + 1].startsWith("2 25544")) {
+      return { l1: lines[i], l2: lines[i + 1] };
+    }
+  }
+  return null;
+}
+function tleEpochDate(l1) {
+  const yy = parseInt(l1.slice(18, 20), 10);
+  const year = yy < 57 ? 2000 + yy : 1900 + yy;
+  const dayFrac = parseFloat(l1.slice(20, 32));
+  return new Date(Date.UTC(year, 0, 1) + (dayFrac - 1) * 864e5);
+}
+async function loadTle(manual = false) {
+  let text = null, source = "";
+  try {
+    const r = await fetch("/api/tle", { cache: "no-store" });
+    if (r.ok) { text = await r.text(); source = "proxy"; }
+  } catch {}
+  if (!text) {
+    try {
+      const r = await fetch("https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle");
+      if (r.ok) { text = await r.text(); source = "direct"; }
+    } catch {}
+  }
+  if (text) {
+    const tle = parseTle(text);
+    if (tle) {
+      localStorage.setItem("issTle", JSON.stringify({ ...tle, fetchedAt: Date.now() }));
+      applyTle(tle.l1, tle.l2, Date.now());
+      if (manual) toast("Éléments orbitaux mis à jour ✓");
+      return true;
+    }
+  }
+  // Repli : dernière copie locale
+  try {
+    const saved = JSON.parse(localStorage.getItem("issTle") || "null");
+    if (saved && saved.l1) {
+      applyTle(saved.l1, saved.l2, saved.fetchedAt);
+      showTleBanner(saved.fetchedAt);
+      return true;
+    }
+  } catch {}
+  $("updated").textContent = "Éléments orbitaux indisponibles — réessayez.";
+  if (manual) toast("TLE indisponible pour le moment");
+  return false;
+}
+function showTleBanner(fetchedAt) {
+  const b = $("tle-banner");
+  b.style.display = "block";
+  b.textContent = "⚠️ Source TLE injoignable : utilisation de la dernière copie du " +
+    new Date(fetchedAt).toLocaleString("fr-FR") + ". Les horaires peuvent dériver de quelques minutes.";
+}
+function applyTle(l1, l2, fetchedAt) {
+  satrec = satellite.twoline2satrec(l1, l2);
+  tleEpoch = tleEpochDate(l1);
+  tleFetchedAt = fetchedAt;
+  $("tle-banner").style.display = "none";
+  const ageH = Math.max(0, (Date.now() - tleEpoch.getTime()) / 3600e3);
+  $("tle-info").textContent = "TLE NORAD 25544 · époque " + tleEpoch.toLocaleString("fr-FR") +
+    " (il y a " + (ageH < 48 ? ageH.toFixed(1) + " h" : (ageH / 24).toFixed(1) + " j") + ") · récupéré " +
+    new Date(fetchedAt).toLocaleTimeString("fr-FR");
+  computePasses();
+  drawTrack();
+  tick(true);
+}
+
+// ---------- Boucle temps réel ----------
+let lastTrackDraw = 0;
+function tick(force = false) {
+  const now = new Date();
+  $("clock").textContent = fmtTime(now);
+  if (!satrec) return;
+  const s = stateAt(now);
+  if (!s) return;
+  $("st-alt").textContent = Math.round(s.altKm);
+  $("st-vel").textContent = s.velKmS.toFixed(2);
+  $("st-pos").textContent = Math.abs(s.lat).toFixed(0) + "°" + (s.lat >= 0 ? "N" : "S") + " " + Math.abs(s.lon).toFixed(0) + "°" + (s.lon >= 0 ? "E" : "O");
+  $("st-sun").textContent = s.sunlit ? "☀️ éclairée" : "🌑 éclipsée";
+  $("kv-lat").textContent = s.lat.toFixed(2) + "°";
+  $("kv-lon").textContent = s.lon.toFixed(2) + "°";
+  $("kv-alt").textContent = s.altKm.toFixed(0) + " km";
+  $("kv-vel").textContent = s.velKmS.toFixed(2) + " km/s (" + Math.round(s.velKmS * 3600).toLocaleString("fr-FR") + " km/h)";
+  $("kv-el").textContent = s.elevationDeg >= 0 ? s.elevationDeg.toFixed(1) + "° (" + cardinal(s.azimuthDeg) + ")" : "sous l'horizon";
+  $("kv-dist").textContent = Math.round(s.rangeKm).toLocaleString("fr-FR") + " km";
+  $("updated").textContent = "Position calculée (SGP4) · " + fmtTime(now);
+  issMarker.setLatLng([s.lat, s.lon]);
+  issMarker.bindPopup("<b>ISS (ZARYA)</b><br>Alt. " + Math.round(s.altKm) + " km · " + s.velKmS.toFixed(2) + " km/s<br>" +
+    (s.sunlit ? "☀️ Éclairée par le Soleil" : "🌑 Dans l'ombre de la Terre"));
+  const fpKm = Math.acos(R_EARTH / (R_EARTH + s.altKm)) * R_EARTH;
+  footprint.setLatLng([s.lat, s.lon]); footprint.setRadius(fpKm * 1000);
+  if (followIss) map.panTo([s.lat, s.lon], { animate: false });
+  if (force || now.getTime() - lastTrackDraw > 60000) { drawTrack(); lastTrackDraw = now.getTime(); }
+  updateCountdown(now.getTime());
+}
+function updateCountdown(nowMs) {
+  const visibleOnly = $("chk-visible-only").checked;
+  const next = passes.find(p => p.end > nowMs && (!visibleOnly || p.visible));
+  const cd = $("countdown"), when = $("next-when");
+  if (!next) { cd.textContent = "—"; when.textContent = visibleOnly ? "Aucun passage visible estimé dans les 48 h." : "Aucun passage dans les 48 h."; return; }
+  if (next.start <= nowMs) {
+    cd.textContent = "EN COURS";
+    when.textContent = "Passage en cours — élévation max " + Math.round(next.maxEl) + "° vers " + cardinal(next.azMax) +
+      ", fin à " + fmtTime(new Date(next.end)).slice(0, 5) + (next.visible ? " · 👁 visible (estimé)" : "");
+  } else {
+    let sec = Math.floor((next.start - nowMs) / 1000);
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    cd.textContent = (h > 0 ? h + " h " : "") + String(m).padStart(2, "0") + " min " + String(s).padStart(2, "0") + " s";
+    when.textContent = "Début " + fmtDayTime(new Date(next.start)) + " · élévation max " + Math.round(next.maxEl) + "° vers " +
+      cardinal(next.azMax) + (next.visible ? " · 👁 visible à l'œil nu (estimé)" : "");
+  }
+  // Notification locale 5 min avant
+  if (notifyOn && next.start > nowMs && next.start - nowMs <= 5 * 60000 && notifiedFor !== next.start) {
+    notifiedFor = next.start;
+    const title = "🛰️ Passage ISS dans 5 minutes";
+    const body = "Élévation max " + Math.round(next.maxEl) + "° vers " + cardinal(next.azMax) +
+      (next.visible ? " — visible à l'œil nu (estimé) !" : ".");
+    beep();
+    if ("Notification" in window && Notification.permission === "granted") {
+      try { new Notification(title, { body, icon: "icon-192.png" }); } catch {}
+    }
+    toast(title + " — " + body, 8000);
+  }
+}
+let audioCtx = null;
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    [880, 660, 880].forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = f; o.type = "sine";
+      g.gain.setValueAtTime(.18, audioCtx.currentTime + i * .22);
+      g.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + i * .22 + .2);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(audioCtx.currentTime + i * .22); o.stop(audioCtx.currentTime + i * .22 + .22);
+    });
+  } catch {}
+}
+
+// ---------- Observateur ----------
+function setObserver(o, recenter = true) {
+  observer = o;
+  localStorage.setItem("issObserver", JSON.stringify(o));
+  $("observer-info").textContent = "Observateur : " + o.name + " (" + o.lat.toFixed(4) + ", " + o.lon.toFixed(4) + ")";
+  if (obsMarker) { obsMarker.setLatLng([o.lat, o.lon]); obsMarker.bindPopup("Observateur : " + o.name); }
+  if (recenter && map) map.setView([o.lat, o.lon], Math.max(map.getZoom(), 4));
+  computePasses(); tick(true);
+}
+let cityTimer = null;
+$("city-input").addEventListener("input", e => {
+  clearTimeout(cityTimer);
+  const q = e.target.value.trim();
+  if (q.length < 2) { $("city-suggest").innerHTML = ""; return; }
+  cityTimer = setTimeout(async () => {
+    try {
+      const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=fr&format=json&name=" + encodeURIComponent(q));
+      const d = await r.json();
+      const box = $("city-suggest");
+      box.innerHTML = "";
+      (d.results || []).forEach(c => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = c.name + (c.admin1 ? ", " + c.admin1 : "") + " (" + c.country + ")";
+        b.onclick = () => {
+          box.innerHTML = ""; $("city-input").value = "";
+          setObserver({ name: c.name, lat: c.latitude, lon: c.longitude, heightKm: (c.elevation || 0) / 1000 });
+          toast("Observateur : " + c.name);
+        };
+        box.appendChild(b);
+      });
+    } catch { toast("Recherche de ville indisponible"); }
+  }, 300);
+});
+$("btn-geo").onclick = () => {
+  if (!navigator.geolocation) { toast("Géolocalisation non disponible"); return; }
+  navigator.geolocation.getCurrentPosition(
+    pos => setObserver({ name: "Ma position", lat: pos.coords.latitude, lon: pos.coords.longitude, heightKm: (pos.coords.altitude || 0) / 1000 }),
+    () => toast("Position refusée ou indisponible"),
+    { timeout: 8000 });
+};
+$("btn-follow").onclick = () => {
+  followIss = !followIss;
+  $("btn-follow").classList.toggle("on", followIss);
+  toast(followIss ? "Suivi de l'ISS activé" : "Suivi désactivé");
+};
+$("btn-center").onclick = () => { map.setView([observer.lat, observer.lon], 4); };
+$("btn-refresh").onclick = () => loadTle(true);
+$("btn-notify").onclick = async () => {
+  if (!notifyOn && "Notification" in window && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch {}
+  }
+  notifyOn = !notifyOn;
+  $("btn-notify").classList.toggle("on", notifyOn);
+  $("btn-notify").textContent = notifyOn ? "🔔 Prévenir : activé" : "🔔 Me prévenir";
+  $("notify-state").textContent = notifyOn
+    ? "Vous serez prévenu 5 min avant le prochain passage (appli ouverte ; sur iPhone, ajoutez l'appli à l'écran d'accueil pour les notifications système)."
+    : "";
+  if (notifyOn) beep();
+};
+$("chk-visible-only").onchange = () => updateCountdown(Date.now());
+
+// ---------- Démarrage ----------
+initMap();
+setObserver(observer, false);
+loadTle();
+setInterval(() => tick(), 1000);
+setInterval(() => loadTle(), 2 * 3600e3); // TLE toutes les 2 h
+setInterval(() => computePasses(), 10 * 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(true); computePasses(); } });
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
